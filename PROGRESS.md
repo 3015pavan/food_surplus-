@@ -9,4 +9,4 @@
 - Step 7: Complete — profile-specific publishers, after-commit user/offer events, reservation events, RabbitMQ topology and listeners, notification APIs, analytics/idempotency, and local dev event endpoints. Verified with `mvn -q clean package -DskipTests`.
 - Step 8: Complete — JUnit 5/Mockito coverage for offer stock/expiry, JWT claims, gateway identity-header stripping, reservation compensation/fallback, and analytics idempotency. Verified with `mvn -q test`.
 - Step 9: Complete — multi-stage Dockerfiles, Compose services, persistent PostgreSQL, RabbitMQ, health checks, and internal-only business ports. Verified with `mvn -q clean package -DskipTests`.
-- Step 8: In progress — focused JUnit 5 and Mockito tests.
+- Step 10: Complete — PowerShell and Bash local-run and end-to-end smoke-test scripts. Verified with PowerShell parser checks, `bash -n`, and `mvn -q clean package -DskipTests`.
