@@ -2,6 +2,17 @@
 
 A Spring Boot microservices application for restaurants to publish surplus food and for customers to reserve and collect it. The system uses Eureka for discovery, a Spring Cloud Gateway for routing and JWT validation, PostgreSQL with one database per business service, OpenFeign for synchronous calls, and RabbitMQ for asynchronous events.
 
+## Contents
+
+- [Architecture and services](#architecture)
+- [Communication and events](#synchronous-and-asynchronous-communication)
+- [Run locally without Docker](#run-locally-without-docker)
+- [Run with Docker Compose](#run-with-docker)
+- [Connect pgAdmin](#connect-pgadmin-to-the-compose-postgresql-database)
+- [API quick reference](#api-quick-reference)
+- [Design decisions](#design-decisions)
+- [Run on Minikube](#run-on-minikube)
+
 ## Architecture
 
 ```mermaid
@@ -53,7 +64,7 @@ The database column describes the Compose deployment. Each business service has 
 ### Synchronous and asynchronous communication
 
 - **Synchronous:** Clients call business APIs through the gateway. Reservation service uses OpenFeign to read an offer and decrement or restore its stock. Offer reads use bounded retry; stock mutations are not retried. Resilience4j circuit breaking and a compensation path protect reservations when the offer call or reservation persistence fails.
-- **Asynchronous:** User registration, offer creation, and reservation confirmation, cancellation, and collection emit events. In Compose, publishers send events to RabbitMQ; notification and analytics services consume them. Analytics records processed event IDs so redelivery is idempotent.
+- **Asynchronous:** User registration, offer creation, and reservation confirmation, cancellation, and collection emit events. In Compose, publishers send events to RabbitMQ; notification and analytics services consume them. Both consumers record processed event IDs so redelivery does not duplicate notifications or analytics updates.
 
 | Routing key | Event type |
 |---|---|
@@ -83,7 +94,7 @@ Prerequisites: Java 17 or newer, Maven 3.9 or newer, and `curl` on `PATH`. Node.
 ./scripts/run-local.sh --stop
 ```
 
-Both scripts print service health and URLs. The PowerShell script also waits until the gateway can reach the reservation service through Eureka. In the `local` profile, services bind to `127.0.0.1` and advertise that loopback address through Eureka, so these development ports are not exposed to the local network. Logs and process IDs are written beneath the operating system's temporary directory in `food-rescue-local`.
+Both scripts wait for the gateway to reach the reservation service through Eureka, then print service health and URLs. In the `local` profile, services bind to `127.0.0.1` and advertise that loopback address through Eureka, so these development ports are not exposed to the local network. Logs and process IDs are written beneath the operating system's temporary directory in `food-rescue-local`.
 
 | URL | Purpose |
 |---|---|
@@ -123,7 +134,7 @@ The smoke test injects a local analytics event and checks the resulting admin su
 
 ## Run with Docker
 
-Copy the development environment template, replace its passwords and signing key before use beyond a private development machine, then build and start the full stack:
+From the repository root (clone [food_surplus-](https://github.com/3015pavan/food_surplus-.git) first if needed), copy the development environment template, replace its passwords and signing key before use beyond a private development machine, then build and start the full stack:
 
 ```bash
 cp .env.example .env
@@ -199,15 +210,22 @@ curl -sS -X POST "$BASE/api/auth/register" -H 'Content-Type: application/json' \
 curl -sS -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' \
   -d '{"email":"customer@example.test","password":"CustomerPass123!"}'
 
-# Create an offer as the restaurant and copy its returned id to OFFER_ID.
+# Paste the token values returned by the two login requests:
+RESTAURANT_TOKEN='<restaurant token>'
+CUSTOMER_TOKEN='<customer token>'
+
+# Create an offer as the restaurant, then paste its returned id:
 curl -sS -X POST "$BASE/api/offers" -H "Authorization: Bearer $RESTAURANT_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"title":"Surplus meal","description":"Available for pickup","originalPrice":12.50,"discountedPrice":5.00,"quantityAvailable":5,"pickupStart":"2099-12-30T12:00:00","pickupEnd":"2099-12-30T18:00:00","city":"Pune","latitude":18.5204,"longitude":73.8567}'
+OFFER_ID='<offer id>'
 
-# Public offer search; reserve as the customer. Copy the reservation id and pickupCode.
+# Public offer search; reserve as the customer. Paste the returned reservation id and pickupCode:
 curl -sS "$BASE/api/offers?city=Pune"
 curl -sS -X POST "$BASE/api/reservations" -H "Authorization: Bearer $CUSTOMER_TOKEN" \
   -H 'Content-Type: application/json' -d "{\"offerId\":\"$OFFER_ID\",\"quantity\":1}"
+RESERVATION_ID='<reservation id>'
+PICKUP_CODE='<six-digit pickup code>'
 
 # Collect as the restaurant using the pickupCode returned by the reservation.
 curl -sS -X POST "$BASE/api/reservations/$RESERVATION_ID/collect" \
@@ -247,14 +265,25 @@ $offer = Invoke-RestMethod -Method Post -Uri "$base/api/offers" -Headers $restau
     pickupEnd = '2099-12-30T18:00:00'; city = 'Pune'; latitude = 18.5204; longitude = 73.8567
   } | ConvertTo-Json)
 $offers = Invoke-RestMethod -Method Get -Uri "$base/api/offers?city=Pune"
+if (-not ($offers.content | Where-Object { $_.id -eq $offer.id })) {
+  throw 'The newly created offer was not returned by the public offer listing.'
+}
 $reservation = Invoke-RestMethod -Method Post -Uri "$base/api/reservations" -Headers $customerHeaders `
   -ContentType 'application/json' -Body (@{ offerId = $offer.id; quantity = 1 } | ConvertTo-Json)
 $collected = Invoke-RestMethod -Method Post -Uri "$base/api/reservations/$($reservation.id)/collect" `
   -Headers $restaurantHeaders -ContentType 'application/json' `
   -Body (@{ pickupCode = $reservation.pickupCode } | ConvertTo-Json)
+$remainingOffer = Invoke-RestMethod -Method Get -Uri "$base/api/offers/$($offer.id)"
+[pscustomobject]@{
+  OfferId = $offer.id
+  RemainingStock = $remainingOffer.quantityAvailable
+  ReservationId = $reservation.id
+  PickupCode = $reservation.pickupCode
+  Status = $collected.status
+}
 ```
 
-The admin analytics endpoints include `GET /api/analytics/summary`, `GET /api/analytics/daily?days=7`, and `GET /api/analytics/top-restaurants?limit=5`. Authenticate with the seeded admin account and its bearer token.
+The admin analytics endpoints include `GET /api/analytics/summary`, `GET /api/analytics/daily?days=7`, and `GET /api/analytics/top-restaurants?limit=5`. Authenticate with the seeded admin account and send its token as `Authorization: Bearer <token>`. Restaurant accounts can use `GET /api/analytics/restaurant/me` for their own statistics.
 
 ## Design decisions
 
@@ -276,7 +305,7 @@ The admin analytics endpoints include `GET /api/analytics/summary`, `GET /api/an
 
 ## Run on Minikube
 
-Prerequisites: Docker Desktop, Minikube, `kubectl`, Java 17+, and at least 4 GiB allocated to Minikube for five PostgreSQL instances and the application pods. Set `.env` values before deployment; `scripts/minikube-up.ps1` (Windows) and `scripts/minikube-up.sh` (Linux/macOS) build the service images into Minikube, create the runtime Kubernetes Secret from `.env` or environment variables, and apply the manifests under `k8s/minikube/`. Set `MINIKUBE_MEMORY` and `MINIKUBE_CPUS` to override the defaults of 4096 MiB and 4 CPUs.
+Prerequisites: Docker Desktop, Minikube, `kubectl`, and at least 4 GiB allocated to Minikube for five PostgreSQL instances and the application pods. A host JDK is not required; the service images build with the Maven/JDK Docker build stage. Set `.env` values before deployment; `scripts/minikube-up.ps1` (Windows) and `scripts/minikube-up.sh` (Linux/macOS) build the service images into Minikube, create the runtime Kubernetes Secret from `.env` or environment variables, and apply the manifests under `k8s/minikube/`. Set `MINIKUBE_MEMORY` and `MINIKUBE_CPUS` to override the defaults of 4096 MiB and 4 CPUs.
 
 ```powershell
 .\scripts\minikube-up.ps1
@@ -291,3 +320,17 @@ minikube service frontend -n foodrescue --url
 ```
 
 The API gateway is exposed as NodePort `30080` and the frontend as NodePort `30000`. PostgreSQL and RabbitMQ remain internal to the cluster. `kubectl get pods,services -n foodrescue` shows workload status. The setup scripts use development defaults only; Kubernetes Secrets are not a production secret-management system.
+
+The smoke-test scripts expect the gateway at `http://localhost:8080`. For Minikube, keep this port-forward running in one terminal, then run the smoke test in another:
+
+```bash
+kubectl port-forward -n foodrescue service/api-gateway 8080:8080
+./scripts/smoke-test.sh
+```
+
+```powershell
+kubectl port-forward -n foodrescue service/api-gateway 8080:8080
+.\scripts\smoke-test.ps1
+```
+
+The manifests and setup scripts are provided for Minikube, but a live cluster rollout has not yet been verified. Run the setup script and smoke test in a Minikube environment before relying on this deployment.
