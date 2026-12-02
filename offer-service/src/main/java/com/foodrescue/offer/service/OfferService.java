@@ -2,6 +2,8 @@ package com.foodrescue.offer.service;
 
 import com.foodrescue.offer.dto.OfferRequest;
 import com.foodrescue.offer.dto.OfferResponse;
+import com.foodrescue.offer.event.OfferCreatedPayload;
+import com.foodrescue.offer.event.PendingEvent;
 import com.foodrescue.offer.exception.ApiException;
 import com.foodrescue.offer.model.Offer;
 import com.foodrescue.offer.model.OfferStatus;
@@ -14,6 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,10 +27,15 @@ public class OfferService {
 
     private final OfferRepository offerRepository;
     private final OfferMapper offerMapper;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
-    public OfferService(OfferRepository offerRepository, OfferMapper offerMapper) {
+    public OfferService(
+            OfferRepository offerRepository,
+            OfferMapper offerMapper,
+            ApplicationEventPublisher applicationEventPublisher) {
         this.offerRepository = offerRepository;
         this.offerMapper = offerMapper;
+        this.applicationEventPublisher = applicationEventPublisher;
     }
 
     @Transactional
@@ -45,7 +53,21 @@ public class OfferService {
                 request.city().trim(),
                 request.latitude(),
                 request.longitude());
-        return offerMapper.toResponse(offerRepository.save(offer));
+        Offer saved = offerRepository.save(offer);
+        applicationEventPublisher.publishEvent(new PendingEvent(
+                "offer.created",
+                "OfferCreated",
+                new OfferCreatedPayload(
+                        saved.getId(),
+                        saved.getRestaurantId(),
+                        saved.getRestaurantName(),
+                        saved.getTitle(),
+                        saved.getCity(),
+                        saved.getDiscountedPrice(),
+                        saved.getQuantityAvailable(),
+                        saved.getPickupStart(),
+                        saved.getPickupEnd())));
+        return offerMapper.toResponse(saved);
     }
 
     @Transactional(readOnly = true)

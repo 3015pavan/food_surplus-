@@ -24,6 +24,8 @@
         <module>user-service</module>
         <module>offer-service</module>
         <module>reservation-service</module>
+        <module>notification-service</module>
+        <module>analytics-service</module>
     </modules>
 
     <properties>

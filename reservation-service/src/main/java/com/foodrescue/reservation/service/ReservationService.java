@@ -5,6 +5,10 @@ import com.foodrescue.reservation.client.OfferInfo;
 import com.foodrescue.reservation.dto.CollectRequest;
 import com.foodrescue.reservation.dto.CreateReservationRequest;
 import com.foodrescue.reservation.dto.ReservationResponse;
+import com.foodrescue.reservation.event.EventPublisher;
+import com.foodrescue.reservation.event.ReservationCancelledPayload;
+import com.foodrescue.reservation.event.ReservationCollectedPayload;
+import com.foodrescue.reservation.event.ReservationConfirmedPayload;
 import com.foodrescue.reservation.exception.ApiException;
 import com.foodrescue.reservation.model.Reservation;
 import com.foodrescue.reservation.model.ReservationStatus;
@@ -34,16 +38,19 @@ public class ReservationService {
     private final ReservationMapper reservationMapper;
     private final OfferGateway offerGateway;
     private final TransactionTemplate transactionTemplate;
+    private final EventPublisher eventPublisher;
 
     public ReservationService(
             ReservationRepository reservationRepository,
             ReservationMapper reservationMapper,
             OfferGateway offerGateway,
-            TransactionTemplate transactionTemplate) {
+            TransactionTemplate transactionTemplate,
+            EventPublisher eventPublisher) {
         this.reservationRepository = reservationRepository;
         this.reservationMapper = reservationMapper;
         this.offerGateway = offerGateway;
         this.transactionTemplate = transactionTemplate;
+        this.eventPublisher = eventPublisher;
     }
 
     public ReservationResponse create(
@@ -73,8 +80,9 @@ public class ReservationService {
                 request.quantity(),
                 totalPrice,
                 pickupCode());
+        ReservationResponse saved;
         try {
-            return transactionTemplate.execute(status ->
+            saved = transactionTemplate.execute(status ->
                     reservationMapper.toResponse(reservationRepository.saveAndFlush(reservation)));
         } catch (DataAccessException | TransactionException exception) {
             log.error("Failed to persist reservation for offer {}; restoring stock", offer.id(), exception);
@@ -84,6 +92,21 @@ public class ReservationService {
                     "Reservation could not be saved; offer stock was restored",
                     exception);
         }
+        eventPublisher.publish(
+                "reservation.confirmed",
+                "ReservationConfirmed",
+                new ReservationConfirmedPayload(
+                        saved.id(),
+                        saved.offerId(),
+                        saved.offerTitle(),
+                        saved.customerId(),
+                        saved.customerName(),
+                        saved.restaurantId(),
+                        saved.restaurantName(),
+                        saved.quantity(),
+                        saved.totalPrice(),
+                        saved.pickupCode()));
+        return saved;
     }
 
     public List<ReservationResponse> mine(UUID customerId) {
@@ -100,8 +123,9 @@ public class ReservationService {
 
     public ReservationResponse cancel(UUID reservationId, UUID customerId) {
         AtomicReference<StockAdjustment> restoredStock = new AtomicReference<>();
+        ReservationResponse cancelled;
         try {
-            return transactionTemplate.execute(status -> {
+            cancelled = transactionTemplate.execute(status -> {
                 Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Reservation not found"));
                 if (!reservation.getCustomerId().equals(customerId)) {
@@ -136,13 +160,23 @@ public class ReservationService {
                     "Cancellation could not be saved; restored stock was rolled back",
                     exception);
         }
+        eventPublisher.publish(
+                "reservation.cancelled",
+                "ReservationCancelled",
+                new ReservationCancelledPayload(
+                        cancelled.id(),
+                        cancelled.offerId(),
+                        cancelled.customerId(),
+                        cancelled.restaurantId(),
+                        cancelled.quantity()));
+        return cancelled;
     }
 
     public ReservationResponse collect(
             UUID reservationId,
             UUID restaurantId,
             CollectRequest request) {
-        return transactionTemplate.execute(status -> {
+        ReservationResponse collected = transactionTemplate.execute(status -> {
             Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Reservation not found"));
             if (!reservation.getRestaurantId().equals(restaurantId)) {
@@ -157,6 +191,17 @@ public class ReservationService {
             reservation.collect();
             return reservationMapper.toResponse(reservationRepository.saveAndFlush(reservation));
         });
+        eventPublisher.publish(
+                "reservation.collected",
+                "ReservationCollected",
+                new ReservationCollectedPayload(
+                        collected.id(),
+                        collected.offerId(),
+                        collected.customerId(),
+                        collected.restaurantId(),
+                        collected.restaurantName(),
+                        collected.quantity()));
+        return collected;
     }
 
     private void compensateStock(UUID offerId, int quantity, RuntimeException originalFailure) {

@@ -5,12 +5,15 @@ import com.foodrescue.user.dto.RegisterRequest;
 import com.foodrescue.user.dto.TokenResponse;
 import com.foodrescue.user.dto.UpdateProfileRequest;
 import com.foodrescue.user.dto.UserSummary;
+import com.foodrescue.user.event.PendingEvent;
+import com.foodrescue.user.event.UserRegisteredPayload;
 import com.foodrescue.user.exception.ApiException;
 import com.foodrescue.user.model.Role;
 import com.foodrescue.user.model.User;
 import com.foodrescue.user.repository.UserRepository;
 import java.util.Locale;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -22,14 +25,17 @@ public class AccountService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
     public AccountService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            JwtTokenService jwtTokenService) {
+            JwtTokenService jwtTokenService,
+            ApplicationEventPublisher applicationEventPublisher) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
+        this.applicationEventPublisher = applicationEventPublisher;
     }
 
     @Transactional
@@ -49,7 +55,17 @@ public class AccountService {
                 request.city().trim(),
                 clean(request.restaurantName()),
                 clean(request.address()));
-        return toSummary(userRepository.save(user));
+        User saved = userRepository.save(user);
+        applicationEventPublisher.publishEvent(new PendingEvent(
+                "user.registered",
+                "UserRegistered",
+                new UserRegisteredPayload(
+                        saved.getId(),
+                        saved.getName(),
+                        saved.getEmail(),
+                        saved.getRole().name(),
+                        saved.getCity())));
+        return toSummary(saved);
     }
 
     @Transactional(readOnly = true)

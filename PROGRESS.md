@@ -6,3 +6,4 @@
 - Step 4: Complete — user registration, login, JWT issuance, profile APIs, admin seeding, and local H2 configuration. Verified with `mvn -q clean package -DskipTests`.
 - Step 5: Complete — offer lifecycle, search, authorization, expiry, and optimistic-lock stock updates with bounded retries. Verified with `mvn -q clean package -DskipTests`.
 - Step 6: Complete — reservation flow, Feign integration, circuit breaker configuration, GET-only retries, bounded timeouts, and saga compensation. Verified with `mvn -q clean package -DskipTests`.
+- Step 7: Complete — profile-specific publishers, after-commit user/offer events, reservation events, RabbitMQ topology and listeners, notification APIs, analytics/idempotency, and local dev event endpoints. Verified with `mvn -q clean package -DskipTests`.
