@@ -1,9 +1,15 @@
 # Food Rescue Marketplace
 
-A Spring Boot microservices application for restaurants to publish surplus food and for customers to reserve and collect it. The system uses Eureka for discovery, a Spring Cloud Gateway for routing and JWT validation, PostgreSQL with one database per business service, OpenFeign for synchronous calls, and RabbitMQ for asynchronous events.
+A full-stack marketplace for restaurants to publish surplus food and for customers to find, reserve, and collect it. This repository contains a React frontend and seven Spring Boot services, with service discovery, JWT-authenticated API routing, separate databases per business service, and asynchronous event processing.
 
 ## Contents
 
+- [Overview](#overview)
+- [Features](#features)
+- [Technology stack](#technology-stack)
+- [Project structure](#project-structure)
+- [Quick start](#quick-start)
+- [Build and test](#build-and-test)
 - [Architecture and services](#architecture)
 - [Communication and events](#synchronous-and-asynchronous-communication)
 - [Run locally without Docker](#run-locally-without-docker)
@@ -12,6 +18,82 @@ A Spring Boot microservices application for restaurants to publish surplus food 
 - [API quick reference](#api-quick-reference)
 - [Design decisions](#design-decisions)
 - [Run on Minikube](#run-on-minikube)
+- [Production readiness](#production-readiness)
+
+## Overview
+
+The application supports the core surplus-food marketplace workflow: restaurant and customer accounts, offer publishing and discovery, reservations, and pickup collection. Supporting services handle notifications and analytics. The system can be run as a containerized stack with PostgreSQL and RabbitMQ, or locally with in-memory databases for development.
+
+## Features
+
+- Role-based customer, restaurant, and administrator workflows.
+- Offer publishing, search, expiry handling, and concurrency-safe stock updates.
+- Reservation, pickup-code collection, and compensating stock updates on failures.
+- JWT authentication and gateway-enforced routing and request identity handling.
+- Event-driven notification and analytics processing with duplicate-event protection.
+- Separate data stores per business service, with persistent volumes in Docker Compose.
+
+## Technology stack
+
+| Area | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, Nginx |
+| Backend | Java 17, Spring Boot, Spring Cloud Gateway, Eureka, OpenFeign |
+| Data and messaging | PostgreSQL, H2 (local profile), RabbitMQ |
+| Build and deployment | Maven, Docker, Docker Compose, Kubernetes/Minikube |
+
+## Project structure
+
+| Path | Contents |
+|---|---|
+| `frontend/` | React web client |
+| `api-gateway/` | API routing and JWT validation |
+| `discovery-server/` | Eureka service registry |
+| `user-service/` | Registration, authentication, and profiles |
+| `offer-service/` | Offer publishing, search, and stock management |
+| `reservation-service/` | Reservation and collection workflow |
+| `notification-service/` | Event-driven notifications |
+| `analytics-service/` | Event processing and analytics APIs |
+| `docker-compose.yml` | Local container stack |
+| `k8s/minikube/` | Minikube deployment manifests |
+| `scripts/` | Local startup, deployment, and smoke-test scripts |
+
+## Quick start
+
+The containerized setup runs the integrated stack. Docker Engine and Docker Compose v2 are required. From the repository root, copy the environment template and start the services:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
+
+On Linux or macOS:
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+The frontend is served at `http://localhost:3000` and the API gateway at `http://localhost:8080`. See [Run with Docker Compose](#run-with-docker) for details, pgAdmin connection settings, and smoke tests.
+
+`.env.example` contains local development defaults, not private or production credentials. `.env` is ignored by Git; do not commit real secrets.
+
+## Build and test
+
+Run the backend tests and package the Maven modules from the repository root:
+
+```bash
+mvn verify
+```
+
+Build and type-check the frontend:
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+For an end-to-end check of the running stack, use `./scripts/smoke-test.sh` on Linux/macOS or `.\scripts\smoke-test.ps1` in PowerShell.
 
 ## Architecture
 
@@ -294,14 +376,9 @@ The admin analytics endpoints include `GET /api/analytics/summary`, `GET /api/an
 - **Local `EventPublisher` abstraction:** Docker uses RabbitMQ-backed publishers and listeners. The `local` profile substitutes a logging publisher and exposes explicit development event endpoints so the full workflow can be exercised without infrastructure.
 - **Local Eureka convergence:** Eureka clients refresh the registry frequently so the local stack and newly started peers become routable promptly.
 
-## What to install later
+## Production readiness
 
-- Java 17+ and Maven 3.9+ for local builds.
-- Node.js 22.12+ and npm to run the React frontend in development mode (not needed to run its Docker image).
-- Git to clone and update the project.
-- Docker Engine and the Docker Compose v2 plugin for the container stack.
-- On a VM, configure a firewall and replace every development credential and JWT signing key in `.env` before exposing the gateway.
-- For a production deployment, add TLS termination, managed secrets, database backups, monitoring, and an external email/push provider; these are outside this lab implementation.
+The included Compose and Minikube configurations support development and evaluation; they are not a hardened production deployment. Before any public deployment, replace all sample credentials and signing keys, configure TLS and managed secret storage, establish database backups and monitoring, and review access to operational dashboards. The notification service currently processes application events; integrate and configure an external delivery provider if notifications must reach users outside the application.
 
 ## Run on Minikube
 
