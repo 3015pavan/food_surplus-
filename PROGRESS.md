@@ -4,3 +4,4 @@
 - Step 2: Complete — Eureka discovery server. Verified with `mvn -q clean package -DskipTests`.
 - Step 3: Complete — reactive API gateway, JWT validation, request-header sanitization, internal path blocking, routing, and CORS. Verified with `mvn -q clean package -DskipTests`.
 - Step 4: Complete — user registration, login, JWT issuance, profile APIs, admin seeding, and local H2 configuration. Verified with `mvn -q clean package -DskipTests`.
+- Step 5: Complete — offer lifecycle, search, authorization, expiry, and optimistic-lock stock updates with bounded retries. Verified with `mvn -q clean package -DskipTests`.
