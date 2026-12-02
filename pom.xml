@@ -23,6 +23,7 @@
         <module>api-gateway</module>
         <module>user-service</module>
         <module>offer-service</module>
+        <module>reservation-service</module>
     </modules>
 
     <properties>

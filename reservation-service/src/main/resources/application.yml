@@ -1,0 +1,65 @@
+spring:
+  application:
+    name: reservation-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${DB_NAME:reservation_db}
+    username: ${DB_USERNAME:${POSTGRES_USER:foodrescue}}
+    password: ${DB_PASSWORD:${POSTGRES_PASSWORD:foodrescue_dev_password}}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  cloud:
+    openfeign:
+      circuitbreaker:
+        enabled: true
+      client:
+        config:
+          offer-service:
+            connectTimeout: 2000
+            readTimeout: 3000
+            loggerLevel: basic
+
+server:
+  port: 8083
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://discovery-server:8761/eureka/
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+    instances:
+      offer-service:
+        baseConfig: default
+  retry:
+    instances:
+      offerGet:
+        maxAttempts: 2
+        waitDuration: 150ms
+        retryExceptions:
+          - feign.RetryableException
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
