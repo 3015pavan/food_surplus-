@@ -2,7 +2,9 @@ package com.foodrescue.notification.event;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.foodrescue.notification.model.ProcessedEvent;
 import com.foodrescue.notification.model.Subscriber;
+import com.foodrescue.notification.repository.ProcessedEventRepository;
 import com.foodrescue.notification.repository.SubscriberRepository;
 import com.foodrescue.notification.service.NotificationManager;
 import java.util.UUID;
@@ -19,18 +21,26 @@ public class NotificationEventHandler {
     private final ObjectMapper objectMapper;
     private final SubscriberRepository subscriberRepository;
     private final NotificationManager notificationManager;
+    private final ProcessedEventRepository processedEventRepository;
 
     public NotificationEventHandler(
             ObjectMapper objectMapper,
             SubscriberRepository subscriberRepository,
-            NotificationManager notificationManager) {
+            NotificationManager notificationManager,
+            ProcessedEventRepository processedEventRepository) {
         this.objectMapper = objectMapper;
         this.subscriberRepository = subscriberRepository;
         this.notificationManager = notificationManager;
+        this.processedEventRepository = processedEventRepository;
     }
 
     @Transactional
     public void handle(EventEnvelope envelope) {
+        if (processedEventRepository.existsById(envelope.eventId())) {
+            log.info("Skipped duplicate event eventId={}", envelope.eventId());
+            return;
+        }
+        processedEventRepository.saveAndFlush(new ProcessedEvent(envelope.eventId()));
         log.info("Consumed event type={} eventId={}", envelope.type(), envelope.eventId());
         switch (envelope.type()) {
             case "UserRegistered" -> userRegistered(payload(envelope, UserRegisteredPayload.class));

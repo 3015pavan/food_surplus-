@@ -6,7 +6,8 @@ A Spring Boot microservices application for restaurants to publish surplus food 
 
 ```mermaid
 flowchart LR
-    Clients[Customers and restaurants] --> GW[API Gateway :8080]
+    Clients[Customers and restaurants] --> FE[React frontend :3000]
+    FE -->|same-origin /api proxy| GW[API Gateway :8080]
     GW --> US[User service :8081]
     GW --> OS[Offer service :8082]
     GW --> RS[Reservation service :8083]
@@ -38,6 +39,7 @@ flowchart LR
 
 | Service | Port | Database | Responsibility |
 |---|---:|---|---|
+| Frontend | 3000 | — | React marketplace for sign-in, offer search, publishing, reservations, and pickup |
 | Discovery server | 8761 | — | Eureka registry and dashboard |
 | API gateway | 8080 | — | Routes requests, validates JWTs, strips client-supplied identity headers, blocks `/internal/` paths |
 | User service | 8081 | `user_db` | Registration, login, JWT issuance, profiles, and seeded admin |
@@ -46,7 +48,7 @@ flowchart LR
 | Notification service | 8084 | `notification_db` | Event-driven notifications and user subscriptions |
 | Analytics service | 8085 | `analytics_db` | Event ingestion, idempotent processing, and aggregate queries |
 
-The database column describes the Compose deployment. The local profile uses a separate in-memory H2 database for each business service. Compose publishes the gateway, Eureka dashboard, and RabbitMQ management UI; business service ports, PostgreSQL, and RabbitMQ's AMQP port remain on the internal Compose network.
+The database column describes the Compose deployment. Each business service has its own PostgreSQL container, database, and persistent volume. The local profile uses a separate in-memory H2 database for each business service. Compose publishes the frontend, gateway, Eureka dashboard, and RabbitMQ management UI. PostgreSQL ports are published on loopback only for local pgAdmin access; business service ports and RabbitMQ's AMQP port remain on the internal Compose network.
 
 ### Synchronous and asynchronous communication
 
@@ -63,7 +65,7 @@ The database column describes the Compose deployment. The local profile uses a s
 
 ## Run locally without Docker
 
-Prerequisites: Java 17 or newer, Maven 3.9 or newer, and `curl` on `PATH`. Git is needed to clone the project. The scripts build the project, start the discovery server first, then start the gateway and five business services with the `local` profile.
+Prerequisites: Java 17 or newer, Maven 3.9 or newer, and `curl` on `PATH`. Node.js 22.12 or newer and npm are needed only to run the frontend in Vite development mode. Git is needed to clone the project. The scripts build the project, start the discovery server first, then start the gateway and five business services with the `local` profile.
 
 **Windows PowerShell**
 
@@ -81,10 +83,12 @@ Prerequisites: Java 17 or newer, Maven 3.9 or newer, and `curl` on `PATH`. Git i
 ./scripts/run-local.sh --stop
 ```
 
-Both scripts print service health and URLs. The PowerShell script also waits until the gateway can reach the reservation service through Eureka. Logs and process IDs are written beneath the operating system's temporary directory in `food-rescue-local`.
+Both scripts print service health and URLs. The PowerShell script also waits until the gateway can reach the reservation service through Eureka. In the `local` profile, services bind to `127.0.0.1` and advertise that loopback address through Eureka, so these development ports are not exposed to the local network. Logs and process IDs are written beneath the operating system's temporary directory in `food-rescue-local`.
 
 | URL | Purpose |
 |---|---|
+| `http://localhost:3000` | React frontend in Docker Compose |
+| `http://localhost:5173` | Vite frontend during local development |
 | `http://localhost:8080` | API gateway |
 | `http://localhost:8761` | Eureka dashboard |
 | `http://localhost:8081/swagger-ui.html` | User service Swagger UI |
@@ -92,6 +96,20 @@ Both scripts print service health and URLs. The PowerShell script also waits unt
 | `http://localhost:8083/swagger-ui.html` | Reservation service Swagger UI |
 | `http://localhost:8084/swagger-ui.html` | Notification service Swagger UI |
 | `http://localhost:8085/swagger-ui.html` | Analytics service Swagger UI |
+
+To run the frontend from source, start the local backend with the PowerShell or Bash script above, then use a second terminal:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Vite proxies `/api` requests to `http://localhost:8080`. In Docker, Nginx serves the same static frontend and proxies `/api` to the gateway on the Compose network. The browser never connects directly to PostgreSQL; credentials and database access stay in the backend services.
 
 The `local` profile uses in-memory H2 databases, disables RabbitMQ auto-configuration, and selects a logging event publisher. Data is lost when services stop. Analytics and notification dev-event endpoints are enabled only in this profile. Submit a sample event directly to `http://localhost:8085/api/analytics/internal/dev/events`; the gateway intentionally blocks internal endpoints. For example:
 
@@ -119,7 +137,9 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
-The Compose stack contains nine containers: PostgreSQL, RabbitMQ, Eureka, the gateway, and five business services. PostgreSQL databases are initialized from `infra/postgres/init.sql` and persisted in a named volume. RabbitMQ handles the event flow. Use `docker compose ps` to check health and `docker compose down` to stop the stack without removing the database volume. Do not use the development `.env` defaults for a public deployment.
+The Compose stack contains fourteen containers: five isolated PostgreSQL instances, RabbitMQ, Eureka, the gateway, five business services, and the frontend. Each PostgreSQL instance has its own database and named volume. RabbitMQ handles the event flow. Use `docker compose ps` to check health and `docker compose down` to stop the stack without removing the database volumes. Do not use the development `.env` defaults for a public deployment.
+
+If upgrading from the earlier Compose setup with a single `postgres` container, its `postgres_data` volume is retained but is not mounted by this layout. Back up the existing service databases and restore them into the new PostgreSQL instances before switching the running services if you need to preserve that data; the new service volumes otherwise initialize empty.
 
 Run the end-to-end smoke test against the running gateway:
 
@@ -131,7 +151,21 @@ Run the end-to-end smoke test against the running gateway:
 .\scripts\smoke-test.ps1
 ```
 
-The test registers a restaurant and customer, creates and lists an offer, reserves and collects it, checks stock and reservation status, and verifies analytics. For Docker, analytics is verified from the RabbitMQ event flow. Business service and database ports are not published to the host by default.
+The test registers a restaurant and customer, creates and lists an offer, reserves and collects it, checks stock and reservation status, and verifies analytics. For Docker, analytics is verified from the RabbitMQ event flow. Business service ports are not published to the host by default.
+
+### Connect pgAdmin to the Compose PostgreSQL database
+
+Each Compose PostgreSQL instance listens on its own loopback port for local database tools. In pgAdmin, register five servers using host `127.0.0.1`, username `POSTGRES_USER`, and `POSTGRES_PASSWORD` from `.env` (the development defaults are in `.env.example`). Use each database below as the maintenance database:
+
+| Service | Port | Database |
+|---|---:|---|
+| User | 5432 | `user_db` |
+| Offer | 5433 | `offer_db` |
+| Reservation | 5434 | `reservation_db` |
+| Notification | 5435 | `notification_db` |
+| Analytics | 5436 | `analytics_db` |
+
+Set each corresponding `*_DB_HOST_PORT` in `.env` if a port is already occupied. The mappings are loopback-only and must not be opened in a public firewall.
 
 If you changed the seeded admin credentials in `.env`, set matching `ADMIN_EMAIL` and `ADMIN_PASSWORD` values in the shell that runs the smoke test. For PowerShell:
 
@@ -224,17 +258,36 @@ The admin analytics endpoints include `GET /api/analytics/summary`, `GET /api/an
 
 ## Design decisions
 
-- **Database per service:** Each business service owns its schema and persistence. Services do not share tables; local H2 databases mirror the separation used by the five PostgreSQL databases in Compose.
+- **Database per service:** Each business service has a separate PostgreSQL container, database, and persistent volume in Compose and Minikube. Local H2 databases mirror this separation; services do not share tables or database instances.
 - **RabbitMQ for events:** Registration, offer, and reservation lifecycle events are asynchronous, allowing notification and analytics consumers to process them independently of the request path.
 - **Resilience and compensation:** Reservation's offer lookup is retryable with bounded timeouts and a circuit breaker. Stock changes are not blindly retried; failed persistence triggers a compensating stock increment.
-- **Idempotent consumers:** Analytics persists event IDs and ignores duplicates, so RabbitMQ redelivery does not double-count metrics.
+- **Idempotent consumers:** Analytics and notification services persist event IDs and ignore duplicates, so RabbitMQ redelivery does not double-count metrics or create duplicate notifications.
 - **Local `EventPublisher` abstraction:** Docker uses RabbitMQ-backed publishers and listeners. The `local` profile substitutes a logging publisher and exposes explicit development event endpoints so the full workflow can be exercised without infrastructure.
 - **Local Eureka convergence:** Eureka clients refresh the registry frequently so the local stack and newly started peers become routable promptly.
 
 ## What to install later
 
 - Java 17+ and Maven 3.9+ for local builds.
+- Node.js 22.12+ and npm to run the React frontend in development mode (not needed to run its Docker image).
 - Git to clone and update the project.
 - Docker Engine and the Docker Compose v2 plugin for the container stack.
 - On a VM, configure a firewall and replace every development credential and JWT signing key in `.env` before exposing the gateway.
 - For a production deployment, add TLS termination, managed secrets, database backups, monitoring, and an external email/push provider; these are outside this lab implementation.
+
+## Run on Minikube
+
+Prerequisites: Docker Desktop, Minikube, `kubectl`, Java 17+, and at least 4 GiB allocated to Minikube for five PostgreSQL instances and the application pods. Set `.env` values before deployment; `scripts/minikube-up.ps1` (Windows) and `scripts/minikube-up.sh` (Linux/macOS) build the service images into Minikube, create the runtime Kubernetes Secret from `.env` or environment variables, and apply the manifests under `k8s/minikube/`. Set `MINIKUBE_MEMORY` and `MINIKUBE_CPUS` to override the defaults of 4096 MiB and 4 CPUs.
+
+```powershell
+.\scripts\minikube-up.ps1
+minikube service api-gateway -n foodrescue --url
+minikube service frontend -n foodrescue --url
+```
+
+```bash
+bash ./scripts/minikube-up.sh
+minikube service api-gateway -n foodrescue --url
+minikube service frontend -n foodrescue --url
+```
+
+The API gateway is exposed as NodePort `30080` and the frontend as NodePort `30000`. PostgreSQL and RabbitMQ remain internal to the cluster. `kubectl get pods,services -n foodrescue` shows workload status. The setup scripts use development defaults only; Kubernetes Secrets are not a production secret-management system.

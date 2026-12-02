@@ -1,13 +1,95 @@
 services:
-  postgres:
+  postgres-user:
     image: postgres:16
     restart: unless-stopped
     environment:
+      POSTGRES_DB: user_db
       POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - postgres_user_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${USER_DB_HOST_PORT:-${POSTGRES_HOST_PORT:-5432}}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - foodrescue
+
+  postgres-offer:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: offer_db
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+    volumes:
+      - postgres_offer_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${OFFER_DB_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - foodrescue
+
+  postgres-reservation:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reservation_db
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+    volumes:
+      - postgres_reservation_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${RESERVATION_DB_HOST_PORT:-5434}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - foodrescue
+
+  postgres-notification:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+    volumes:
+      - postgres_notification_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${NOTIFICATION_DB_HOST_PORT:-5435}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - foodrescue
+
+  postgres-analytics:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: analytics_db
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+    volumes:
+      - postgres_analytics_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${ANALYTICS_DB_HOST_PORT:-5436}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\""]
       interval: 10s
@@ -67,6 +149,16 @@ services:
     depends_on:
       discovery-server:
         condition: service_healthy
+      user-service:
+        condition: service_healthy
+      offer-service:
+        condition: service_healthy
+      reservation-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+      analytics-service:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
       interval: 15s
@@ -85,6 +177,7 @@ services:
       JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
       POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      DB_HOST: postgres-user
       JWT_SECRET: ${JWT_SECRET:-food-rescue-local-dev-secret-please-change-12345}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@foodrescue.local}
@@ -92,7 +185,7 @@ services:
     # ports:
     #   - "8081:8081"
     depends_on:
-      postgres:
+      postgres-user:
         condition: service_healthy
       discovery-server:
         condition: service_healthy
@@ -116,10 +209,11 @@ services:
       JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
       POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      DB_HOST: postgres-offer
     # ports:
     #   - "8082:8082"
     depends_on:
-      postgres:
+      postgres-offer:
         condition: service_healthy
       discovery-server:
         condition: service_healthy
@@ -143,10 +237,11 @@ services:
       JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
       POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      DB_HOST: postgres-reservation
     # ports:
     #   - "8083:8083"
     depends_on:
-      postgres:
+      postgres-reservation:
         condition: service_healthy
       discovery-server:
         condition: service_healthy
@@ -172,12 +267,13 @@ services:
       JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
       POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      DB_HOST: postgres-notification
       RABBITMQ_USER: ${RABBITMQ_USER:-foodrescue}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-foodrescue_dev_password}
     # ports:
     #   - "8084:8084"
     depends_on:
-      postgres:
+      postgres-notification:
         condition: service_healthy
       discovery-server:
         condition: service_healthy
@@ -201,13 +297,14 @@ services:
       JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
       POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      DB_HOST: postgres-analytics
       RABBITMQ_USER: ${RABBITMQ_USER:-foodrescue}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-foodrescue_dev_password}
       CO2_PER_MEAL_KG: ${CO2_PER_MEAL_KG:-2.5}
     # ports:
     #   - "8085:8085"
     depends_on:
-      postgres:
+      postgres-analytics:
         condition: service_healthy
       discovery-server:
         condition: service_healthy
@@ -222,8 +319,31 @@ services:
     networks:
       - foodrescue
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_HOST_PORT:-3000}:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - foodrescue
+
 volumes:
-  postgres_data:
+  postgres_user_data:
+  postgres_offer_data:
+  postgres_reservation_data:
+  postgres_notification_data:
+  postgres_analytics_data:
 
 networks:
   foodrescue:

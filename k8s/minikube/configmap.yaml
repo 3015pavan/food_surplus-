@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: foodrescue-config
+  namespace: foodrescue
+data:
+  POSTGRES_USER: foodrescue
+  RABBITMQ_USER: foodrescue
+  JWT_EXPIRATION_MS: "86400000"
+  ADMIN_EMAIL: admin@foodrescue.local
+  CO2_PER_MEAL_KG: "2.5"

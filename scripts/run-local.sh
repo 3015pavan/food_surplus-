@@ -79,6 +79,47 @@ wait_for_health() {
   exit 1
 }
 
+wait_for_gateway_readiness() {
+  local admin_email="${ADMIN_EMAIL:-admin@foodrescue.local}"
+  local admin_password="${ADMIN_PASSWORD:-admin12345}"
+  local login_payload login_response login_status login_body token route_status
+  login_payload="$(printf '{"email":"%s","password":"%s"}' "$admin_email" "$admin_password")"
+
+  for _ in {1..75}; do
+    login_response="$(printf '%s' "$login_payload" |
+      curl --silent --max-time 10 --write-out $'\n%{http_code}' \
+        --request POST --header 'Content-Type: application/json' --data-binary @- \
+        'http://localhost:8080/api/auth/login' 2>/dev/null || true)"
+    login_status="${login_response##*$'\n'}"
+    login_body="${login_response%$'\n'*}"
+
+    if [[ "$login_status" != "200" ]]; then
+      case "$login_status" in
+        ''|000|502|503|504) sleep 2; continue ;;
+        *) echo "Admin login failed with HTTP $login_status." >&2; return 1 ;;
+      esac
+    fi
+
+    token="$(printf '%s' "$login_body" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+    if [[ -z "$token" ]]; then
+      echo "Local admin login did not return a JWT." >&2
+      return 1
+    fi
+
+    route_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+      --max-time 10 --header "Authorization: Bearer $token" \
+      'http://localhost:8080/api/reservations/mine' 2>/dev/null || true)"
+    case "$route_status" in
+      200|403) echo "Gateway reservation route is ready."; return 0 ;;
+      ''|000|502|503|504) sleep 2 ;;
+      *) echo "Reservation readiness probe failed with HTTP $route_status." >&2; return 1 ;;
+    esac
+  done
+
+  echo "Gateway did not discover the reservation service before the timeout." >&2
+  return 1
+}
+
 start_service "${SERVICES[0]}" "${PORTS[0]}"
 discovery_pid="$(head -n 1 "$PID_FILE" | cut -f1)"
 wait_for_health "${SERVICES[0]}" "${PORTS[0]}" "$discovery_pid"
@@ -95,6 +136,7 @@ for i in "${!SERVICES[@]}"; do
   pid="$(sed -n "${line}p" "$PID_FILE" | cut -f1)"
   wait_for_health "${SERVICES[$i]}" "${PORTS[$i]}" "$pid"
 done
+wait_for_gateway_readiness
 
 echo
 echo "Food Rescue local services are running."
