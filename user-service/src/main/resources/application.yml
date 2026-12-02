@@ -21,6 +21,7 @@ server:
 
 eureka:
   client:
+    registry-fetch-interval-seconds: 5
     service-url:
       defaultZone: http://discovery-server:8761/eureka/
 

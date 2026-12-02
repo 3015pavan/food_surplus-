@@ -112,6 +112,60 @@ function Wait-ForHealth($service) {
     throw "$($service.name) did not become healthy before the timeout."
 }
 
+function Get-HttpStatusCode($exception) {
+    if ($exception.Response) {
+        return [int]$exception.Response.StatusCode
+    }
+    return 0
+}
+
+function Wait-ForGatewayReadiness {
+    $adminEmail = if ($env:ADMIN_EMAIL) { $env:ADMIN_EMAIL } else { 'admin@foodrescue.local' }
+    $adminPassword = if ($env:ADMIN_PASSWORD) { $env:ADMIN_PASSWORD } else { 'admin12345' }
+    $loginBody = @{
+        email = $adminEmail
+        password = $adminPassword
+    } | ConvertTo-Json -Compress
+    $deadline = [DateTime]::UtcNow.AddSeconds(150)
+
+    while ([DateTime]::UtcNow -lt $deadline) {
+        try {
+            $login = Invoke-RestMethod -Method Post -Uri 'http://localhost:8080/api/auth/login' `
+                -Body $loginBody -ContentType 'application/json' -TimeoutSec 10
+        } catch {
+            if ((Get-HttpStatusCode $_.Exception) -notin @(0, 502, 503, 504)) {
+                throw
+            }
+            Start-Sleep -Seconds 2
+            continue
+        }
+
+        if (-not $login.token) {
+            throw 'The local admin login did not return a JWT.'
+        }
+
+        try {
+            Invoke-RestMethod -Method Get -Uri 'http://localhost:8080/api/reservations/mine' `
+                -Headers @{ Authorization = "Bearer $($login.token)" } -TimeoutSec 10 | Out-Null
+            Write-Output 'Gateway reservation route is ready.'
+            return
+        } catch {
+            $statusCode = Get-HttpStatusCode $_.Exception
+            if ($statusCode -eq 403) {
+                Write-Output 'Gateway reservation route is ready.'
+                return
+            }
+            if ($statusCode -notin @(0, 502, 503, 504)) {
+                throw
+            }
+        }
+
+        Start-Sleep -Seconds 2
+    }
+
+    throw 'Gateway did not discover the reservation service before the timeout.'
+}
+
 try {
     Push-Location $workspaceRoot
     try {
@@ -131,6 +185,7 @@ try {
     foreach ($service in $services | Select-Object -Skip 1) {
         Wait-ForHealth $service
     }
+    Wait-ForGatewayReadiness
 
     Write-Output ''
     Write-Output 'Food Rescue local services are running.'

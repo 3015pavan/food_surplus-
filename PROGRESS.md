@@ -10,3 +10,4 @@
 - Step 8: Complete — JUnit 5/Mockito coverage for offer stock/expiry, JWT claims, gateway identity-header stripping, reservation compensation/fallback, and analytics idempotency. Verified with `mvn -q test`.
 - Step 9: Complete — multi-stage Dockerfiles, Compose services, persistent PostgreSQL, RabbitMQ, health checks, and internal-only business ports. Verified with `mvn -q clean package -DskipTests`.
 - Step 10: Complete — PowerShell and Bash local-run and end-to-end smoke-test scripts. Verified with PowerShell parser checks, `bash -n`, and `mvn -q clean package -DskipTests`.
+- Step 11: Complete — local service startup, health and gateway-discovery readiness, IP-based local Eureka registration, and five-second registry refresh. Verified with `mvn -q clean package -DskipTests`, all seven local health endpoints, five Eureka business-service registrations, and both PowerShell and Bash smoke tests.
