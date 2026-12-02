@@ -11,3 +11,4 @@
 - Step 9: Complete — multi-stage Dockerfiles, Compose services, persistent PostgreSQL, RabbitMQ, health checks, and internal-only business ports. Verified with `mvn -q clean package -DskipTests`.
 - Step 10: Complete — PowerShell and Bash local-run and end-to-end smoke-test scripts. Verified with PowerShell parser checks, `bash -n`, and `mvn -q clean package -DskipTests`.
 - Step 11: Complete — local service startup, health and gateway-discovery readiness, IP-based local Eureka registration, and five-second registry refresh. Verified with `mvn -q clean package -DskipTests`, all seven local health endpoints, five Eureka business-service registrations, and both PowerShell and Bash smoke tests.
+- Step 12: Complete — architecture, communication, API, local/Docker usage, and Ubuntu VM deployment documentation. Reviewed with `git diff --check`.
