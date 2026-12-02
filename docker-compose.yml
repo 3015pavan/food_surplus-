@@ -1,0 +1,230 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - foodrescue
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-foodrescue}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-foodrescue_dev_password}
+    ports:
+      - "15672:15672"
+      # - "5672:5672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - foodrescue
+
+  discovery-server:
+    build:
+      context: .
+      dockerfile: discovery-server/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx192m
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8761/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodrescue
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx192m
+      JWT_SECRET: ${JWT_SECRET:-food-rescue-local-dev-secret-please-change-12345}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+    ports:
+      - "8080:8080"
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodrescue
+
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      JWT_SECRET: ${JWT_SECRET:-food-rescue-local-dev-secret-please-change-12345}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@foodrescue.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin12345}
+    # ports:
+    #   - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodrescue
+
+  offer-service:
+    build:
+      context: .
+      dockerfile: offer-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+    # ports:
+    #   - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodrescue
+
+  reservation-service:
+    build:
+      context: .
+      dockerfile: reservation-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+    # ports:
+    #   - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      offer-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodrescue
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      RABBITMQ_USER: ${RABBITMQ_USER:-foodrescue}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-foodrescue_dev_password}
+    # ports:
+    #   - "8084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodrescue
+
+  analytics-service:
+    build:
+      context: .
+      dockerfile: analytics-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
+      POSTGRES_USER: ${POSTGRES_USER:-foodrescue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodrescue_dev_password}
+      RABBITMQ_USER: ${RABBITMQ_USER:-foodrescue}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-foodrescue_dev_password}
+      CO2_PER_MEAL_KG: ${CO2_PER_MEAL_KG:-2.5}
+    # ports:
+    #   - "8085:8085"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8085/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodrescue
+
+volumes:
+  postgres_data:
+
+networks:
+  foodrescue:
+    driver: bridge

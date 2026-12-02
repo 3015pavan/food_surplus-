@@ -10,6 +10,11 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:foodrescue}
+    password: ${RABBITMQ_PASSWORD:foodrescue_dev_password}
 
 server:
   port: 8081
